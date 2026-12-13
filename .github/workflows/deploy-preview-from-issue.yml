@@ -1,0 +1,80 @@
+name: Deploy Preview from Issue
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  actions: write
+  issues: write
+
+jobs:
+  deploy-preview:
+    if: github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate request and create preview tag
+        id: request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview)$ ]]; then
+            echo "Issue title must be: preview: vMAJOR.MINOR.PATCH-preview"
+            exit 1
+          fi
+          TAG_NAME="${BASH_REMATCH[1]}"
+
+          REQUESTED_SHA="$(printf '%s\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
+          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Issue body must contain: Commit SHA: followed by a full 40-character SHA."
+            exit 1
+          fi
+
+          git init repo
+          cd repo
+          git remote add origin "https://github.com/$REPOSITORY.git"
+          git fetch --no-tags origin "$REQUESTED_SHA"
+          TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
+
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" >/dev/null 2>&1; then
+            echo "Tag $TAG_NAME already exists."
+            exit 1
+          fi
+
+          gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG_NAME" \
+            -f "sha=$TARGET_SHA"
+
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch Firebase preview deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.request.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
+        run: |
+          gh workflow run firebase-hosting-deploy.yml \
+            --ref main \
+            -f "tag_name=$TAG_NAME" \
+            -f "commit_sha=$COMMIT_SHA"
+
+      - name: Record request result
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          TAG_NAME: ${{ steps.request.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
+        run: |
+          gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" \
+            -f "body=Preview deployment dispatched for **$TAG_NAME**.\n\nCommit: `$COMMIT_SHA`\n\n[View Actions](https://github.com/$REPOSITORY/actions). The release will contain the preview URL after deployment completes."
