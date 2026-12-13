@@ -15,6 +15,7 @@ on:
 permissions:
   contents: write
   actions: write
+  workflows: write
 
 jobs:
   create-tag:
@@ -33,7 +34,7 @@ jobs:
           TAG_NAME: ${{ inputs.tag_name }}
           REQUESTED_SHA: ${{ inputs.commit_sha }}
         run: |
-          if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview$ ]]; then
+          if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview$ ]]; then
             echo "Invalid preview tag: $TAG_NAME"
             echo "Expected format: vMAJOR.MINOR.PATCH-preview"
             exit 1
