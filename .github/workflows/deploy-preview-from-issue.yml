@@ -2,7 +2,7 @@ name: Deploy Preview from Issue
 
 on:
   issues:
-    types: [opened]
+    types: [opened, edited]
 
 permissions:
   contents: write
@@ -44,14 +44,18 @@ jobs:
           git fetch --no-tags origin "$REQUESTED_SHA"
           TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
 
-          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" >/dev/null 2>&1; then
-            echo "Tag $TAG_NAME already exists."
-            exit 1
+          if TAG_REF="$(gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" 2>/dev/null)"; then
+            EXISTING_SHA="$(printf '%s' "$TAG_REF" | jq -r '.object.sha')"
+            if [[ "$EXISTING_SHA" != "$TARGET_SHA" ]]; then
+              echo "Tag $TAG_NAME already exists but points to $EXISTING_SHA, not $TARGET_SHA."
+              exit 1
+            fi
+            echo "Tag $TAG_NAME already exists at the requested commit; continuing."
+          else
+            gh api --method POST "repos/$REPOSITORY/git/refs" \
+              -f "ref=refs/tags/$TAG_NAME" \
+              -f "sha=$TARGET_SHA"
           fi
-
-          gh api --method POST "repos/$REPOSITORY/git/refs" \
-            -f "ref=refs/tags/$TAG_NAME" \
-            -f "sha=$TARGET_SHA"
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
@@ -59,10 +63,12 @@ jobs:
       - name: Dispatch Firebase preview deployment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
           TAG_NAME: ${{ steps.request.outputs.tag_name }}
           COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
         run: |
           gh workflow run firebase-hosting-deploy.yml \
+            --repo "$REPOSITORY" \
             --ref main \
             -f "tag_name=$TAG_NAME" \
             -f "commit_sha=$COMMIT_SHA"
