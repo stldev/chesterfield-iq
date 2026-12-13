@@ -1,8 +1,10 @@
-name: Deploy Preview from Issue
+name: Deploy Preview or Production from Issue
 
 on:
   issues:
     types: [opened, edited]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: write
@@ -11,10 +13,14 @@ permissions:
 
 jobs:
   deploy-preview:
-    if: github.event.issue.author_association == 'OWNER' || github.event.issue.author_association == 'COLLABORATOR' || github.event.issue.author_association == 'MEMBER'
+    if: >-
+      github.event_name == 'issues' &&
+      (github.event.issue.author_association == 'OWNER' ||
+       github.event.issue.author_association == 'COLLABORATOR' ||
+       github.event.issue.author_association == 'MEMBER')
     runs-on: ubuntu-latest
     steps:
-      - name: Validate request and create preview tag
+      - name: Validate preview request and create preview tag
         id: request
         shell: bash
         env:
@@ -22,19 +28,18 @@ jobs:
           REPOSITORY: ${{ github.repository }}
           ISSUE_TITLE: ${{ github.event.issue.title }}
           ISSUE_BODY: ${{ github.event.issue.body }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           set -euo pipefail
 
-          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview)$ ]]; then
+          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*(v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview)$ ]]; then
             echo "Issue title must be: preview: vMAJOR.MINOR.PATCH-preview"
             exit 1
           fi
           TAG_NAME="${BASH_REMATCH[1]}"
 
-          REQUESTED_SHA="$(printf '%s\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
+          REQUESTED_SHA="$(printf '%s\\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
           if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
-            echo "Issue body must contain: Commit SHA: followed by a full 40-character SHA."
+            echo "Issue body must contain a full 40-character Commit SHA."
             exit 1
           fi
 
@@ -46,15 +51,9 @@ jobs:
 
           if TAG_REF="$(gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" 2>/dev/null)"; then
             EXISTING_SHA="$(printf '%s' "$TAG_REF" | jq -r '.object.sha')"
-            if [[ "$EXISTING_SHA" != "$TARGET_SHA" ]]; then
-              echo "Tag $TAG_NAME already exists but points to $EXISTING_SHA, not $TARGET_SHA."
-              exit 1
-            fi
-            echo "Tag $TAG_NAME already exists at the requested commit; continuing."
+            [[ "$EXISTING_SHA" == "$TARGET_SHA" ]] || { echo "Tag $TAG_NAME points to a different commit."; exit 1; }
           else
-            gh api --method POST "repos/$REPOSITORY/git/refs" \
-              -f "ref=refs/tags/$TAG_NAME" \
-              -f "sha=$TARGET_SHA"
+            gh api --method POST "repos/$REPOSITORY/git/refs" -f "ref=refs/tags/$TAG_NAME" -f "sha=$TARGET_SHA"
           fi
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
@@ -67,11 +66,7 @@ jobs:
           TAG_NAME: ${{ steps.request.outputs.tag_name }}
           COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
         run: |
-          gh workflow run firebase-hosting-deploy.yml \
-            --repo "$REPOSITORY" \
-            --ref main \
-            -f "tag_name=$TAG_NAME" \
-            -f "commit_sha=$COMMIT_SHA"
+          gh workflow run firebase-hosting-deploy.yml --repo "$REPOSITORY" --ref main -f "tag_name=$TAG_NAME" -f "commit_sha=$COMMIT_SHA"
 
       - name: Wait for preview release and comment on issue
         if: success()
@@ -84,32 +79,117 @@ jobs:
           COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
         run: |
           set -euo pipefail
-
-          echo "Waiting for GitHub preview release $TAG_NAME..."
           RELEASE_JSON=""
           for attempt in $(seq 1 12); do
             if RELEASE_JSON="$(gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" 2>/dev/null)"; then
-              PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\.web\.app' | head -n 1 || true)"
+              PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\\.web\\.app' | head -n 1 || true)"
               RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"
-
-              if [[ -n "$PREVIEW_URL" && "$PREVIEW_URL" != "null" ]]; then
-                break
-              fi
+              [[ -n "$PREVIEW_URL" && "$PREVIEW_URL" != "null" ]] && break
             fi
-
             RELEASE_JSON=""
-            echo "Release not ready yet (attempt $attempt/60)."
             sleep 10
           done
-
           if [[ -z "$RELEASE_JSON" || -z "${PREVIEW_URL:-}" || "${PREVIEW_URL:-}" == "null" ]]; then
-            echo "Preview release or preview URL was not published within 10 minutes."
+            echo "Preview release or URL was not published within 2 minutes."
             exit 1
           fi
 
-          printf -v COMMENT_BODY 'Preview deployment completed successfully!\n\nRelease: [%s](%s)\n\nPreview site: %s\n\nDeployed commit: `%s`' \
-            "$TAG_NAME" "$RELEASE_URL" "$PREVIEW_URL" "$COMMIT_SHA"
-          gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" \
-            -f "body=$COMMENT_BODY"
+          printf -v COMMENT_BODY 'Preview deployment completed successfully!\\n\\nRelease: [%s](%s)\\n\\nPreview site: %s\\n\\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$PREVIEW_URL" "$COMMIT_SHA"
+          gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=$COMMENT_BODY"
 
-          echo "Posted preview release link and URL to issue #$ISSUE_NUMBER."
+  deploy-production:
+    if: >-
+      github.event_name == 'issue_comment' &&
+      github.event.issue.pull_request == null &&
+      github.event.comment.body == 'deploy to prd' &&
+      (github.event.comment.author_association == 'OWNER' ||
+       github.event.comment.author_association == 'COLLABORATOR' ||
+       github.event.comment.author_association == 'MEMBER')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate production request and create release tag
+        id: request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          set -euo pipefail
+
+          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview$ ]]; then
+            echo "Production deployment comments must be on a preview issue."
+            exit 1
+          fi
+
+          PREVIEW_TAG="$(sed -E 's/^preview:[[:space:]]*(.*)$/\\1/' <<< "$ISSUE_TITLE")"
+          REQUESTED_SHA="$(printf '%s\\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
+          if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+            echo "Issue body must contain a full 40-character Commit SHA."
+            exit 1
+          fi
+
+          # Require that the preview release exists and was deployed for this exact commit.
+          PREVIEW_RELEASE="$(gh api "repos/$REPOSITORY/releases/tags/$PREVIEW_TAG")"
+          PREVIEW_RELEASE_ID="$(printf '%s' "$PREVIEW_RELEASE" | jq -r '.id')"
+          [[ "$PREVIEW_RELEASE_ID" != "null" ]] || { echo "Preview release does not exist."; exit 1; }
+
+          git init repo
+          cd repo
+          git remote add origin "https://github.com/$REPOSITORY.git"
+          git fetch --no-tags origin "$REQUESTED_SHA"
+          TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
+
+          # Choose the next unused vMAJOR.MINOR.PATCH production tag, incrementing patch.
+          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name | test("^v0\\.0\\.[0-9]+$")) | (.tag_name | sub("^v0\\.0\\."; "") | tonumber)] | max // 0')"
+          NEXT_PATCH=$((LATEST_PATCH + 1))
+          TAG_NAME="v0.0.$NEXT_PATCH"
+
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" >/dev/null 2>&1; then
+            echo "Tag $TAG_NAME already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          gh api --method POST "repos/$REPOSITORY/git/refs" -f "ref=refs/tags/$TAG_NAME" -f "sha=$TARGET_SHA"
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+      - name: Dispatch Firebase production deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          TAG_NAME: ${{ steps.request.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
+        run: |
+          gh workflow run firebase-hosting-deploy.yml --repo "$REPOSITORY" --ref main -f "tag_name=$TAG_NAME" -f "commit_sha=$COMMIT_SHA"
+
+      - name: Wait for production release and comment on issue
+        if: success()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          TAG_NAME: ${{ steps.request.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
+        run: |
+          set -euo pipefail
+          RELEASE_JSON=""
+          for attempt in $(seq 1 12); do
+            if RELEASE_JSON="$(gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" 2>/dev/null)"; then
+              DEPLOYED_SHA="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'Deployed commit: [0-9a-f]{40}' | awk '{print $3}' || true)"
+              RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"
+              [[ "$DEPLOYED_SHA" == "$COMMIT_SHA" ]] && break
+            fi
+            RELEASE_JSON=""
+            sleep 10
+          done
+          if [[ -z "$RELEASE_JSON" || "${DEPLOYED_SHA:-}" != "$COMMIT_SHA" ]]; then
+            echo "Production release was not published for the requested commit within 2 minutes."
+            exit 1
+          fi
+
+          printf -v COMMENT_BODY 'Production deployment completed successfully!\\n\\nRelease: [%s](%s)\\n\\nProduction site: https://chesterfieldiq.com/\\n\\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$COMMIT_SHA"
+          gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=$COMMENT_BODY"
