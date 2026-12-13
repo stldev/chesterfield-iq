@@ -73,8 +73,9 @@ jobs:
             -f "tag_name=$TAG_NAME" \
             -f "commit_sha=$COMMIT_SHA"
 
-      - name: Record request result
+      - name: Wait for preview release and comment on issue
         if: success()
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPOSITORY: ${{ github.repository }}
@@ -82,5 +83,32 @@ jobs:
           TAG_NAME: ${{ steps.request.outputs.tag_name }}
           COMMIT_SHA: ${{ steps.request.outputs.commit_sha }}
         run: |
+          set -euo pipefail
+
+          echo "Waiting for GitHub preview release $TAG_NAME..."
+          RELEASE_JSON=""
+          for attempt in $(seq 1 60); do
+            if RELEASE_JSON="$(gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" 2>/dev/null)"; then
+              PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\.web\.app' | head -n 1 || true)"
+              RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"
+
+              if [[ -n "$PREVIEW_URL" && "$PREVIEW_URL" != "null" ]]; then
+                break
+              fi
+            fi
+
+            RELEASE_JSON=""
+            echo "Release not ready yet (attempt $attempt/60)."
+            sleep 10
+          done
+
+          if [[ -z "$RELEASE_JSON" || -z "${PREVIEW_URL:-}" || "${PREVIEW_URL:-}" == "null" ]]; then
+            echo "Preview release or preview URL was not published within 10 minutes."
+            exit 1
+          fi
+
+          COMMENT_BODY="Preview deployment completed successfully!\n\nRelease: [$TAG_NAME]($RELEASE_URL)\n\nPreview site: $PREVIEW_URL\n\nDeployed commit: `$COMMIT_SHA`"
           gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" \
-            -f "body=Preview deployment dispatched for **$TAG_NAME**.\n\nCommit: `$COMMIT_SHA`\n\n[View Actions](https://github.com/$REPOSITORY/actions). The release will contain the preview URL after deployment completes."
+            -f "body=$COMMENT_BODY"
+
+          echo "Posted preview release link and URL to issue #$ISSUE_NUMBER."
