@@ -16,7 +16,7 @@ Chesterfield Intelligence is an independent digital news publication focused on 
 
 ## Getting started
 
-Open `index.html` in a web browser to view the starter homepage.
+The website source lives in `src/`. Firebase Hosting serves the contents of that folder.\n\n- `src/index.html` — homepage markup\n- `src/index.css` — page styles\n- `src/js/analytics.js` — Google Analytics initialization\n- `src/favicon.svg` — site favicon
 
 ## Project status
 
