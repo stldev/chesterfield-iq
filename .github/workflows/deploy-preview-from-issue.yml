@@ -31,13 +31,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*(v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview)$ ]]; then
+          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*(v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview)$ ]]; then
             echo "Issue title must be: preview: vMAJOR.MINOR.PATCH-preview"
             exit 1
           fi
           TAG_NAME="${BASH_REMATCH[1]}"
 
-          REQUESTED_SHA="$(printf '%s\\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
+          REQUESTED_SHA="$(printf '%s\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
           if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "Issue body must contain a full 40-character Commit SHA."
             exit 1
@@ -82,7 +82,7 @@ jobs:
           RELEASE_JSON=""
           for attempt in $(seq 1 12); do
             if RELEASE_JSON="$(gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" 2>/dev/null)"; then
-              PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\\.web\\.app' | head -n 1 || true)"
+              PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\.web\.app' | head -n 1 || true)"
               RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"
               [[ -n "$PREVIEW_URL" && "$PREVIEW_URL" != "null" ]] && break
             fi
@@ -94,7 +94,7 @@ jobs:
             exit 1
           fi
 
-          printf -v COMMENT_BODY 'Preview deployment completed successfully!\\n\\nRelease: [%s](%s)\\n\\nPreview site: %s\\n\\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$PREVIEW_URL" "$COMMIT_SHA"
+          printf -v COMMENT_BODY 'Preview deployment completed successfully!\n\nRelease: [%s](%s)\n\nPreview site: %s\n\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$PREVIEW_URL" "$COMMIT_SHA"
           gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=$COMMENT_BODY"
 
   deploy-production:
@@ -119,13 +119,13 @@ jobs:
         run: |
           set -euo pipefail
 
-          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview$ ]]; then
+          if [[ ! "$ISSUE_TITLE" =~ ^preview:[[:space:]]*v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview$ ]]; then
             echo "Production deployment comments must be on a preview issue."
             exit 1
           fi
 
-          PREVIEW_TAG="$(sed -E 's/^preview:[[:space:]]*(.*)$/\\1/' <<< "$ISSUE_TITLE")"
-          REQUESTED_SHA="$(printf '%s\\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
+          PREVIEW_TAG="$(sed -E 's/^preview:[[:space:]]*(.*)$/\1/' <<< "$ISSUE_TITLE")"
+          REQUESTED_SHA="$(printf '%s\n' "$ISSUE_BODY" | grep -Eio 'Commit SHA:[[:space:]]*[0-9a-f]{40}' | head -n 1 | sed -E 's/.*:[[:space:]]*//I' || true)"
           if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
             echo "Issue body must contain a full 40-character Commit SHA."
             exit 1
@@ -143,7 +143,7 @@ jobs:
           TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
 
           # Choose the next unused vMAJOR.MINOR.PATCH production tag, incrementing patch.
-          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name | test("^v0\\.0\\.[0-9]+$")) | (.tag_name | sub("^v0\\.0\\."; "") | tonumber)] | max // 0')"
+          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name | test("^v0\.0\.[0-9]+$")) | (.tag_name | sub("^v0\.0\."; "") | tonumber)] | max // 0')"
           NEXT_PATCH=$((LATEST_PATCH + 1))
           TAG_NAME="v0.0.$NEXT_PATCH"
 
@@ -191,5 +191,5 @@ jobs:
             exit 1
           fi
 
-          printf -v COMMENT_BODY 'Production deployment completed successfully!\\n\\nRelease: [%s](%s)\\n\\nProduction site: https://chesterfieldiq.com/\\n\\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$COMMIT_SHA"
+          printf -v COMMENT_BODY 'Production deployment completed successfully!\n\nRelease: [%s](%s)\n\nProduction site: https://chesterfieldiq.com/\n\nDeployed commit: `%s`' "$TAG_NAME" "$RELEASE_URL" "$COMMIT_SHA"
           gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" -f "body=$COMMENT_BODY"
