@@ -151,3 +151,65 @@ jobs:
         env:
           FIREBASE_PROJECT_ID: ${{ secrets.FIREBASE_PROJECT_ID }}
         run: firebase deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+
+      - name: Create or update GitHub production release
+        if: steps.version.outputs.type == 'production'
+        uses: actions/github-script@v7
+        env:
+          TAG_NAME: \${{ steps.version.outputs.tag_name }}
+          PRODUCTION_URL: https://chesterfieldiq.com/
+          DEPLOYED_SHA: \${{ inputs.commit_sha || github.sha }}
+        with:
+          github-token: \${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const tag = process.env.TAG_NAME;
+            const productionUrl = process.env.PRODUCTION_URL;
+            const deployedSha = process.env.DEPLOYED_SHA;
+            const body = [
+              '## Production release',
+              '',
+              \`[Open Chesterfield Intelligence](\${productionUrl})\`,
+              '',
+              \`Deployed commit: \\\`\${deployedSha}\\\`\`,
+              '',
+              'This release was automatically published after a successful Firebase Hosting production deployment.'
+            ].join('\\n');
+
+            let release;
+            try {
+              const response = await github.rest.repos.getReleaseByTag({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag
+              });
+              release = response.data;
+              release = (await github.rest.repos.updateRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                release_id: release.id,
+                name: tag,
+                body,
+                draft: false,
+                prerelease: false
+              })).data;
+              core.info(\`Updated production release: \${release.html_url}\`);
+            } catch (error) {
+              if (error.status !== 404) throw error;
+              release = (await github.rest.repos.createRelease({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                tag_name: tag,
+                name: tag,
+                body,
+                draft: false,
+                prerelease: false
+              })).data;
+              core.info(\`Created production release: \${release.html_url}\`);
+            }
+
+            await core.summary
+              .addHeading('GitHub production release')
+              .addLink(tag, release.html_url)
+              .addBreak()
+              .addLink('Open production website', productionUrl)
+              .write();
