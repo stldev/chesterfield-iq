@@ -1,0 +1,36 @@
+name: Pull request validation
+
+on:
+  pull_request:
+    branches:
+      - main
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+permissions:
+  contents: read
+
+jobs:
+  branch-policy:
+    name: branch-policy
+    runs-on: ubuntu-latest
+    steps:
+      - name: Enforce branch naming convention
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+        shell: bash
+        run: |
+          case "$HEAD_REF" in
+            feature/*|fix/*|chore/*|docs/*)
+              echo "Accepted branch: $HEAD_REF"
+              ;;
+            *)
+              echo "::error::PR branches targeting main must use feature/, fix/, chore/, or docs/."
+              exit 1
+              ;;
+          esac
+
+      - name: Confirm pull request targets main
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          test "$BASE_REF" = "main"
