@@ -15,7 +15,6 @@ on:
 permissions:
   contents: write
   actions: write
-  workflows: write
 
 jobs:
   create-tag:
@@ -27,12 +26,14 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Validate and create preview tag
+      - name: Validate tag and create deployment dispatch
         id: tag
         shell: bash
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_NAME: ${{ inputs.tag_name }}
           REQUESTED_SHA: ${{ inputs.commit_sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)-preview$ ]]; then
             echo "Invalid preview tag: $TAG_NAME"
@@ -52,15 +53,16 @@ jobs:
             TARGET_SHA="$(git rev-parse origin/main)"
           fi
 
-          if git show-ref --verify --quiet "refs/tags/$TAG_NAME"; then
+          if gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" >/dev/null 2>&1; then
             echo "Tag $TAG_NAME already exists. Choose a new version."
             exit 1
           fi
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG_NAME" "$TARGET_SHA" -m "Preview release $TAG_NAME"
-          git push origin "refs/tags/$TAG_NAME"
+          # Use GitHub's API to create a lightweight tag ref. This avoids
+          # pushing a commit that changes a workflow file with GITHUB_TOKEN.
+          gh api --method POST "repos/$REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG_NAME" \
+            -f "sha=$TARGET_SHA"
 
           echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
