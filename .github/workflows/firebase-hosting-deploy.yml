@@ -4,6 +4,16 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Version tag to deploy (for example v0.0.2-preview)"
+        required: true
+        type: string
+      commit_sha:
+        description: "Commit SHA to deploy"
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -14,21 +24,27 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.commit_sha || github.ref }}
 
       - name: Validate version tag
         id: version
         shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag_name || github.ref_name }}
         run: |
-          if [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview$ ]]; then
-            CHANNEL_ID="${GITHUB_REF_NAME//./-}"
+          if [[ "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview$ ]]; then
+            CHANNEL_ID="${TAG_NAME//./-}"
             echo "type=preview" >> "$GITHUB_OUTPUT"
             echo "channel_id=$CHANNEL_ID" >> "$GITHUB_OUTPUT"
-            echo "Deploying preview tag $GITHUB_REF_NAME to Firebase channel $CHANNEL_ID"
-          elif [[ "$GITHUB_REF_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+            echo "Deploying preview tag $TAG_NAME to Firebase channel $CHANNEL_ID"
+          elif [[ "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
             echo "type=production" >> "$GITHUB_OUTPUT"
-            echo "Deploying production release $GITHUB_REF_NAME"
+            echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+            echo "Deploying production release $TAG_NAME"
           else
-            echo "Tag '$GITHUB_REF_NAME' is invalid. Use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-preview (for example v1.2.9 or v0.1.9-preview)."
+            echo "Tag '$TAG_NAME' is invalid. Use vMAJOR.MINOR.PATCH or vMAJOR.MINOR.PATCH-preview."
             exit 1
           fi
 
@@ -65,7 +81,7 @@ jobs:
           echo "preview_url=$PREVIEW_URL" >> "$GITHUB_OUTPUT"
           {
             echo "## Firebase preview deployment"
-            echo "Tag: `$GITHUB_REF_NAME`"
+            echo "Tag: `${{ steps.version.outputs.tag_name }}`"
             echo "Channel: `$CHANNEL_ID`"
             echo "Preview URL: $PREVIEW_URL"
             echo "This preview channel expires after 30 days."
@@ -76,10 +92,11 @@ jobs:
         uses: actions/github-script@v7
         env:
           PREVIEW_URL: ${{ steps.preview.outputs.preview_url }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
-            const tag = context.ref.replace('refs/tags/', '');
+            const tag = process.env.TAG_NAME;
             const previewUrl = process.env.PREVIEW_URL;
             const body = [
               '## Preview',
