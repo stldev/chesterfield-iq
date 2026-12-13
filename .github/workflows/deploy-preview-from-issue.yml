@@ -107,7 +107,7 @@ jobs:
             exit 1
           fi
 
-          printf -v COMMENT_BODY 'Preview deployment completed successfully!\\n\\nRelease: [%s](%s)\\n\\nPreview site: %s\\n\\nDeployed commit: `%s`' \
+          printf -v COMMENT_BODY 'Preview deployment completed successfully!\n\nRelease: [%s](%s)\n\nPreview site: %s\n\nDeployed commit: `%s`' \
             "$TAG_NAME" "$RELEASE_URL" "$PREVIEW_URL" "$COMMIT_SHA"
           gh api --method POST "repos/$REPOSITORY/issues/$ISSUE_NUMBER/comments" \
             -f "body=$COMMENT_BODY"
