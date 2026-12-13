@@ -24,6 +24,22 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha }}
 
+      - name: Stamp PR build version into index.html
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_VERSION="pr-${PR_NUMBER}+${HEAD_SHA:0:7}"
+          if ! grep -q 'content="__APP_VERSION__"' src/index.html; then
+            echo "::error::Version meta placeholder is missing from src/index.html."
+            exit 1
+          fi
+          sed -i "s/content=\"__APP_VERSION__\"/content=\"$BUILD_VERSION\"/" src/index.html
+          grep -q "name=\"application-version\" content=\"$BUILD_VERSION\"" src/index.html
+          echo "Stamped application version: $BUILD_VERSION"
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
