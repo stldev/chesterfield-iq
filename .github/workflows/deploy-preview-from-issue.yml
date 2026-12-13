@@ -143,7 +143,7 @@ jobs:
           TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
 
           # Choose the next unused vMAJOR.MINOR.PATCH production tag, incrementing patch.
-          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | select(.tag_name | test("^v0\.0\.[0-9]+$")) | (.tag_name | sub("^v0\.0\."; "") | tonumber)] | max // 0')"
+          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | .tag_name | select(startswith("v0.0.")) | ltrimstr("v0.0.") | select(test("^[0-9]+$")) | tonumber] | max // 0')"
           NEXT_PATCH=$((LATEST_PATCH + 1))
           TAG_NAME="v0.0.$NEXT_PATCH"
 
