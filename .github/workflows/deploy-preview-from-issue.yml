@@ -87,7 +87,7 @@ jobs:
 
           echo "Waiting for GitHub preview release $TAG_NAME..."
           RELEASE_JSON=""
-          for attempt in $(seq 1 60); do
+          for attempt in $(seq 1 12); do
             if RELEASE_JSON="$(gh api "repos/$REPOSITORY/releases/tags/$TAG_NAME" 2>/dev/null)"; then
               PREVIEW_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.body' | grep -Eo 'https://[^ )]+' | grep '\.web\.app' | head -n 1 || true)"
               RELEASE_URL="$(printf '%s' "$RELEASE_JSON" | jq -r '.html_url')"
