@@ -142,10 +142,10 @@ jobs:
           git fetch --no-tags origin "$REQUESTED_SHA"
           TARGET_SHA="$(git rev-parse FETCH_HEAD^{commit})"
 
-          # Choose the next unused vMAJOR.MINOR.PATCH production tag, incrementing patch.
-          LATEST_PATCH="$(gh api --paginate "repos/$REPOSITORY/releases?per_page=100" --jq '[.[] | .tag_name | select(startswith("v0.0.")) | ltrimstr("v0.0.") | select(test("^[0-9]+$")) | tonumber] | max // 0')"
-          NEXT_PATCH=$((LATEST_PATCH + 1))
-          TAG_NAME="v0.0.$NEXT_PATCH"
+          # Production uses the exact version from the preview tag.
+          # For example, v0.0.8-preview promotes to v0.0.8.
+          # Production versions may skip numbers; they are not independently incremented.
+          TAG_NAME="${PREVIEW_TAG%-preview}"
 
           if gh api "repos/$REPOSITORY/git/ref/tags/$TAG_NAME" >/dev/null 2>&1; then
             echo "Tag $TAG_NAME already exists; refusing to overwrite."
