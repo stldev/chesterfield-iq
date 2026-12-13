@@ -156,11 +156,11 @@ jobs:
         if: steps.version.outputs.type == 'production'
         uses: actions/github-script@v7
         env:
-          TAG_NAME: \${{ steps.version.outputs.tag_name }}
+          TAG_NAME: ${{ steps.version.outputs.tag_name }}
           PRODUCTION_URL: https://chesterfieldiq.com/
-          DEPLOYED_SHA: \${{ inputs.commit_sha || github.sha }}
+          DEPLOYED_SHA: ${{ inputs.commit_sha || github.sha }}
         with:
-          github-token: \${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           script: |
             const tag = process.env.TAG_NAME;
             const productionUrl = process.env.PRODUCTION_URL;
@@ -168,12 +168,12 @@ jobs:
             const body = [
               '## Production release',
               '',
-              \`[Open Chesterfield Intelligence](\${productionUrl})\`,
+              `[Open Chesterfield Intelligence](${productionUrl})`,
               '',
-              \`Deployed commit: \\\`\${deployedSha}\\\`\`,
+              `Deployed commit: \\`${deployedSha}\\``,
               '',
               'This release was automatically published after a successful Firebase Hosting production deployment.'
-            ].join('\\n');
+            ].join('\n');
 
             let release;
             try {
@@ -192,7 +192,7 @@ jobs:
                 draft: false,
                 prerelease: false
               })).data;
-              core.info(\`Updated production release: \${release.html_url}\`);
+              core.info(`Updated production release: ${release.html_url}`);
             } catch (error) {
               if (error.status !== 404) throw error;
               release = (await github.rest.repos.createRelease({
@@ -204,7 +204,7 @@ jobs:
                 draft: false,
                 prerelease: false
               })).data;
-              core.info(\`Created production release: \${release.html_url}\`);
+              core.info(`Created production release: ${release.html_url}`);
             }
 
             await core.summary
