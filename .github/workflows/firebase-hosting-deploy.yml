@@ -170,7 +170,7 @@ jobs:
               '',
               `[Open Chesterfield Intelligence](${productionUrl})`,
               '',
-              `Deployed commit: \\`${deployedSha}\\``,
+              'Deployed commit: ' + deployedSha,
               '',
               'This release was automatically published after a successful Firebase Hosting production deployment.'
             ].join('\n');
