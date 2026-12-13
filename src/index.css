@@ -45,6 +45,7 @@ a:active { color: #ff0000; }
 .welcome { margin: 5px 0 12px; font-style: italic; }
 .webring { padding: 8px; border-top: 1px dashed #c99; border-bottom: 1px dashed #c99; font-size: 14px; }
 .main-nav {
+  margin-bottom: 0;
   display: flex; flex-wrap: wrap; justify-content: center; gap: 0;
   padding: 8px 5px; background: #000080; border-bottom: 3px ridge #d7c78d;
 }
