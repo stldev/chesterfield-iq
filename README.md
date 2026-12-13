@@ -2,6 +2,8 @@
 
 **Local news. Smarter reporting.**
 
+**Website:** [https://chesterfieldiq.com/](https://chesterfieldiq.com/)
+
 Chesterfield Intelligence is an independent digital news publication focused on Chesterfield, Missouri, and the people, places, decisions, and developments shaping the community.
 
 ## What we cover
