@@ -1,0 +1,83 @@
+name: Create Preview Tag
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: "Preview tag to create (for example v0.0.2-preview)"
+        required: true
+        type: string
+      commit_sha:
+        description: "Commit SHA to tag (leave blank to use the latest main commit)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  create-tag:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Validate and create preview tag
+        id: tag
+        shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag_name }}
+          REQUESTED_SHA: ${{ inputs.commit_sha }}
+        run: |
+          if [[ ! "$TAG_NAME" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview$ ]]; then
+            echo "Invalid preview tag: $TAG_NAME"
+            echo "Expected format: vMAJOR.MINOR.PATCH-preview"
+            exit 1
+          fi
+
+          git fetch origin main --tags
+
+          if [[ -n "$REQUESTED_SHA" ]]; then
+            if [[ ! "$REQUESTED_SHA" =~ ^[0-9a-fA-F]{40}$ ]]; then
+              echo "Commit SHA must be a full 40-character SHA."
+              exit 1
+            fi
+            TARGET_SHA="$(git rev-parse "$REQUESTED_SHA^{commit}")"
+          else
+            TARGET_SHA="$(git rev-parse origin/main)"
+          fi
+
+          if git show-ref --verify --quiet "refs/tags/$TAG_NAME"; then
+            echo "Tag $TAG_NAME already exists. Choose a new version."
+            exit 1
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG_NAME" "$TARGET_SHA" -m "Preview release $TAG_NAME"
+          git push origin "refs/tags/$TAG_NAME"
+
+          echo "tag_name=$TAG_NAME" >> "$GITHUB_OUTPUT"
+          echo "commit_sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Preview tag created"
+            echo "- Tag: `$TAG_NAME`"
+            echo "- Commit: `$TARGET_SHA`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start Firebase preview deployment
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.tag.outputs.tag_name }}
+          COMMIT_SHA: ${{ steps.tag.outputs.commit_sha }}
+        run: |
+          gh workflow run firebase-hosting-deploy.yml \
+            --ref main \
+            -f "tag_name=$TAG_NAME" \
+            -f "commit_sha=$COMMIT_SHA"
+
+          echo "Dispatched Firebase deployment for $TAG_NAME."
