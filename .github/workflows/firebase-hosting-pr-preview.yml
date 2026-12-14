@@ -40,6 +40,18 @@ jobs:
           grep -q "name=\"application-version\" content=\"$BUILD_VERSION\"" src/index.html
           echo "Stamped application version: $BUILD_VERSION"
 
+      - name: Prevent search indexing of PR previews
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -q 'content="__ROBOTS_DIRECTIVE__"' src/index.html; then
+            echo "::error::Robots meta placeholder is missing from src/index.html."
+            exit 1
+          fi
+          sed -i 's/content="__ROBOTS_DIRECTIVE__"/content="noindex, nofollow"/' src/index.html
+          grep -q 'name="robots" content="noindex, nofollow"' src/index.html
+          echo "PR preview is marked noindex, nofollow."
+
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@v2
         with:
