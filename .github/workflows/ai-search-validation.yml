@@ -1,0 +1,22 @@
+name: AI and Search Crawler Policy
+
+on:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  validate-crawler-policy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Validate robots.txt crawler directives
+        shell: bash
+        run: bash scripts/verify-ai-crawlers.sh
